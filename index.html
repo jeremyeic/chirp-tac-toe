@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chirp Tac Toe</title>
+<meta name="description" content="Two-phone tic-tac-toe that sends moves by sound. No internet, Wi-Fi or Bluetooth needed.">
+<meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121418" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chirp Tac Toe">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+/*
+VOICE   playful, tactile, like a toy walkie-talkie
+IDEA    a paper game board that "chirps" its moves across the room
+PICTURE the board itself, big, with a live sound meter above it
+COLOUR  warm paper, coral X, cobalt O, ink black
+TYPE    system rounded heavy for marks, system UI for text
+*/
+:root{
+  --bg:#f4f1ea;--card:#fffdf8;--ink:#1b1d22;--muted:#6b6e76;--line:#ddd7ca;
+  --x:#ff5240;--o:#2f62ff;--ok:#11a36a;--warn:#e08a00;--shadow:0 1px 0 rgba(0,0,0,.04),0 8px 24px rgba(40,30,10,.08);
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#121418;--card:#1b1e24;--ink:#f2f1ee;--muted:#9a9ca3;--line:#2c3038;
+  --x:#ff6a5a;--o:#5b84ff;--ok:#2fd08c;--warn:#ffb13b;--shadow:0 8px 24px rgba(0,0,0,.35)}
+}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:16px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-tap-highlight-color:transparent;overflow-x:clip}
+main{max-width:520px;margin:0 auto;padding:16px 16px 40px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 12px}
+h1{font:800 26px/1.05 ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;margin:0;letter-spacing:-.01em}
+h1 .x{color:var(--x)}h1 .o{color:var(--o)}
+.chip{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;background:var(--card);
+  border:1px solid var(--line);font-size:13px;font-weight:600;white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.chip.listen .dot{background:var(--ok);box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 25%,transparent)}
+.chip.send .dot{background:var(--warn);animation:pulse .5s infinite alternate}
+@keyframes pulse{to{transform:scale(1.5)}}
+.meter{height:6px;border-radius:6px;background:var(--line);overflow:hidden;margin-bottom:14px}
+.meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ok),var(--warn));transition:width .08s linear}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);padding:16px}
+.status{font-size:19px;font-weight:700;margin:0 0 4px;min-height:1.5em}
+.sub{color:var(--muted);font-size:14px;margin:0 0 14px;min-height:1.4em}
+.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;aspect-ratio:1}
+.cell{appearance:none;border:0;border-radius:16px;background:var(--bg);color:var(--ink);
+  font:900 clamp(56px,20vw,96px)/1 ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;
+  display:grid;place-items:center;cursor:pointer;transition:transform .12s,background .2s;touch-action:manipulation}
+.cell:active:not(:disabled){transform:scale(.96)}
+.cell:disabled{cursor:default}
+.cell.X{color:var(--x)}.cell.O{color:var(--o)}
+.cell.win{background:color-mix(in srgb,var(--ok) 22%,var(--bg))}
+.cell.fresh{animation:pop .5s ease-out}
+@keyframes pop{0%{transform:scale(.6);opacity:.2}70%{transform:scale(1.08)}100%{transform:scale(1)}}
+.board.locked .cell:not(.X):not(.O){opacity:.55}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+button.btn{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--ink);font-family:inherit;font-size:16px;font-weight:600;line-height:1;
+  padding:0 16px;min-height:46px;border-radius:14px;cursor:pointer;flex:1 1 0}
+button.btn:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.big{min-height:58px;font-size:18px;width:100%}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--o);outline-offset:2px}
+.start{text-align:center;padding:22px 16px}
+.start p{color:var(--muted);margin:10px 0 0;font-size:14px}
+.hidden{display:none!important}
+details{margin-top:14px}
+summary{cursor:pointer;font-weight:700;padding:14px 16px;list-style:none;display:flex;justify-content:space-between;align-items:center}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-size:22px;color:var(--muted)}
+details[open] summary::after{content:"–"}
+details.card{padding:0}
+details .body{padding:0 16px 16px}
+label{display:block;font-size:14px;font-weight:600;margin:12px 0 6px}
+select,input[type=text]{width:100%;font-family:inherit;font-size:16px;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+input[type=range]{width:100%}
+.check{display:flex;gap:10px;align-items:flex-start;font-weight:500}
+.check input{width:22px;height:22px;margin:1px 0 0;flex:none}
+.hint{color:var(--muted);font-size:13px;margin:6px 0 0}
+.log{list-style:none;margin:12px 0 0;padding:0;max-height:220px;overflow:auto;font-size:14px}
+.log li{display:flex;gap:8px;padding:7px 0;border-top:1px solid var(--line)}
+.log time{color:var(--muted);font-variant-numeric:tabular-nums;flex:none}
+.log b{flex:none;width:3.4em}
+.log span{overflow-wrap:anywhere}
+.in b{color:var(--ok)}.out b{color:var(--warn)}.err b{color:var(--x)}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translate(-50%,30px);opacity:0;
+  background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:14px;font-weight:600;font-size:15px;
+  transition:.25s;pointer-events:none;max-width:90vw;text-align:center;z-index:9}
+.toast.show{transform:translate(-50%,0);opacity:1}
+footer{margin-top:18px;color:var(--muted);font-size:13px;text-align:center}
+footer p{margin:6px 0}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Chirp <span class="x">Tac</span> <span class="o">Toe</span></h1>
+    <span class="chip" id="chip"><span class="dot"></span><span id="chipText">Sound off</span></span>
+  </header>
+  <div class="meter" aria-hidden="true"><i id="meter"></i></div>
+
+  <section class="card start" id="startCard">
+    <button class="btn primary big" id="startBtn">Turn on sound</button>
+    <p>Do this on both phones. Allow the microphone when asked. Turn off Silent mode and turn the volume up.</p>
+  </section>
+
+  <section class="card" id="gameCard">
+    <p class="status" id="status">Tap “Turn on sound” to start</p>
+    <p class="sub" id="sub">Moves travel as a short chirp, about 1–2 seconds.</p>
+    <div class="board locked" id="board" role="grid" aria-label="Tic-tac-toe board"></div>
+    <div class="row">
+      <button class="btn" id="newBtn">New game</button>
+      <button class="btn" id="resendBtn" disabled>Resend my move</button>
+    </div>
+  </section>
+
+  <details class="card" id="testBox">
+    <summary>Sound test</summary>
+    <div class="body">
+      <label for="testText">Send any short text (up to 60 characters)</label>
+      <input type="text" id="testText" maxlength="60" value="hello from phone 1" autocomplete="off">
+      <div class="row"><button class="btn primary" id="testBtn" disabled>Send by sound</button></div>
+      <ul class="log" id="log" aria-live="polite"></ul>
+    </div>
+  </details>
+
+  <details class="card">
+    <summary>Settings</summary>
+    <div class="body">
+      <label for="proto">Sound type (only affects what this phone sends)</label>
+      <select id="proto">
+        <option value="GGWAVE_PROTOCOL_AUDIBLE_FAST">Audible, fast (~1.6 s)</option>
+        <option value="GGWAVE_PROTOCOL_AUDIBLE_FASTEST">Audible, fastest (~1.1 s)</option>
+        <option value="GGWAVE_PROTOCOL_AUDIBLE_NORMAL">Audible, most reliable (slower)</option>
+        <option value="GGWAVE_PROTOCOL_ULTRASOUND_FAST">Ultrasonic, near-silent (experimental)</option>
+      </select>
+      <p class="hint">The other phone hears every type automatically, so the settings don't need to match.</p>
+      <label for="vol">Chirp volume <span id="volVal"></span></label>
+      <input type="range" id="vol" min="10" max="100" step="5">
+      <label class="check"><input type="checkbox" id="release">
+        <span>Pause the mic while sending<br><span class="hint">Keeps iPhone playback loud. Turn off if the mic keeps asking for permission.</span></span></label>
+    </div>
+  </details>
+
+  <footer>
+    <div class="row"><button class="btn" id="shareBtn">Share link</button></div>
+    <p id="offline">Checking offline support…</p>
+    <p id="installHint" class="hidden">For offline play: Share → Add to Home Screen, then open it once from the icon while online.</p>
+  </footer>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/ggwave@0.4.0/ggwave.js" integrity="sha384-Z08g0if/ofBBnqD1tu9zVGV6b7eQlOKZ8isQ5WYoAFKD7hfw94w6HUbaXk8lgioE" crossorigin="anonymous"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+const GAME_RE = /^T([0-9a-z]{2})(\d)([.XO]{9})$/;
+
+// ---------- settings ----------
+const store = {
+  get(k, d){ try { const v = localStorage.getItem('ctt.'+k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v){ try { localStorage.setItem('ctt.'+k, JSON.stringify(v)); } catch {} }
+};
+const opt = {
+  proto: store.get('proto', 'GGWAVE_PROTOCOL_AUDIBLE_FAST'),
+  vol: store.get('vol', 80),
+  release: store.get('release', true)
+};
+$('proto').value = opt.proto;
+$('vol').value = opt.vol; $('volVal').textContent = opt.vol + '%';
+$('release').checked = opt.release;
+$('proto').onchange = e => { opt.proto = e.target.value; store.set('proto', opt.proto); };
+$('vol').oninput = e => { opt.vol = +e.target.value; $('volVal').textContent = opt.vol + '%'; store.set('vol', opt.vol); };
+$('release').onchange = e => { opt.release = e.target.checked; store.set('release', opt.release); };
+
+// ---------- game state ----------
+const G = { gid: null, seq: 0, board: '.........', me: null, last: null, fresh: -1 };
+const turnOf = seq => seq % 2 === 0 ? 'X' : 'O';
+function winner(b){
+  for (const l of LINES) if (b[l[0]] !== '.' && b[l[0]] === b[l[1]] && b[l[1]] === b[l[2]]) return { who: b[l[0]], line: l };
+  if (!b.includes('.')) return { who: 'draw', line: [] };
+  return null;
+}
+const encodeGame = () => 'T' + G.gid + G.seq + G.board;
+
+// ---------- audio ----------
+let ctx = null, gg = null, inst = null, stream = null, src = null, proc = null;
+let started = false, listening = false, sending = false, lastSentText = '', lastSentAt = 0;
+
+function setSession(type){ try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {} }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function startAudio(){
+  $('startBtn').disabled = true; $('startBtn').textContent = 'Starting…';
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('This browser has no microphone access here. Open the link in Safari (https).');
+    const AC = window.AudioContext || window.webkitAudioContext;
+    try { ctx = new AC({ sampleRate: 48000 }); } catch { ctx = new AC(); }
+    setSession('play-and-record');
+    await ctx.resume();
+    if (typeof ggwave_factory !== 'function') throw new Error('Sound library did not load. Open the link once with internet, then try again.');
+    gg = await ggwave_factory();
+    if (gg.disableLog) gg.disableLog();
+    const p = gg.getDefaultParameters();
+    p.sampleRateInp = RATE; p.sampleRateOut = RATE; // we resample to 48 kHz ourselves if needed
+    inst = gg.init(p);
+    await openMic();
+    started = true;
+    $('startCard').classList.add('hidden');
+    toast('Listening. Make the first move on either phone.');
+  } catch (e) {
+    $('startBtn').disabled = false; $('startBtn').textContent = 'Turn on sound';
+    toast(e && e.name === 'NotAllowedError' ? 'Microphone was blocked. Allow it in Settings → Safari → Microphone.' : (e.message || String(e)), 5000);
+    log('err', 'Error', e.message || String(e));
+  }
+  render();
+}
+
+// ggwave decodes reliably at 48 kHz, so convert other mic rates (e.g. 44.1 kHz) with a small streaming resampler
+const RATE = 48000;
+function decodeChunk(c){
+  const r = gg.decode(inst, new Int8Array(new Float32Array(c).buffer));
+  if (r && r.length) onHeard(new TextDecoder('utf-8').decode(r));
+}
+function makeFeeder(inRate){
+  if (inRate === RATE) return decodeChunk;
+  const step = inRate / RATE, acc = new Float32Array(1024);
+  let pos = 0, prev = 0, n = 0;
+  return d => {
+    const L = d.length;
+    while (pos < L) {
+      const i = Math.floor(pos), t = pos - i;
+      const a = i === 0 ? prev : d[i - 1], b = d[i];
+      acc[n++] = a + (b - a) * t;
+      if (n === 1024) { decodeChunk(acc); n = 0; }
+      pos += step;
+    }
+    pos -= L; prev = d[L - 1];
+  };
+}
+let feed = null;
+
+async function openMic(){
+  feed = makeFeeder(ctx.sampleRate);
+  stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  src = ctx.createMediaStreamSource(stream);
+  proc = ctx.createScriptProcessor(1024, 1, 1);
+  proc.onaudioprocess = e => {
+    const d = e.inputBuffer.getChannelData(0);
+    let sum = 0; for (let i = 0; i < d.length; i += 4) sum += d[i] * d[i];
+    meter(Math.sqrt(sum / (d.length / 4)));
+    feed(d);
+  };
+  src.connect(proc); proc.connect(ctx.destination);
+  listening = true;
+}
+function closeMic(){
+  try { if (proc) { proc.onaudioprocess = null; proc.disconnect(); } if (src) src.disconnect(); if (stream) stream.getTracks().forEach(t => t.stop()); } catch {}
+  proc = src = stream = null; listening = false; meter(0);
+}
+
+async function send(text){
+  if (!inst || sending) return;
+  sending = true; render();
+  lastSentText = text; lastSentAt = Date.now();
+  try {
+    if (opt.release) { closeMic(); setSession('playback'); }
+    await ctx.resume();
+    const w = gg.encode(inst, text, gg.ProtocolId[opt.proto], opt.vol);
+    const f = new Float32Array(w.buffer.slice(w.byteOffset, w.byteOffset + w.byteLength));
+    const buf = ctx.createBuffer(1, f.length, RATE);
+    buf.getChannelData(0).set(f);
+    const s = ctx.createBufferSource(); s.buffer = buf; s.connect(ctx.destination);
+    log('out', 'Sent', text);
+    await new Promise(res => { s.onended = res; s.start(); setTimeout(res, f.length / RATE * 1000 + 800); });
+  } catch (e) {
+    log('err', 'Error', 'Send failed: ' + (e.message || e));
+  }
+  if (opt.release || !listening) {
+    setSession('play-and-record');
+    await sleep(120);
+    try { await ctx.resume(); await openMic(); }
+    catch (e) { log('err', 'Error', 'Mic did not restart. Tap “Turn on sound”.'); started = false; $('startCard').classList.remove('hidden'); $('startBtn').disabled = false; $('startBtn').textContent = 'Turn on sound'; }
+  }
+  sending = false; render();
+}
+
+// ---------- receiving ----------
+function onHeard(text){
+  // ignore our own chirp when the mic stays open while sending
+  if (text === lastSentText && Date.now() - lastSentAt < 6000) return;
+  const m = GAME_RE.exec(text);
+  if (!m) { log('in', 'Heard', text); toast('Heard: ' + text); return; }
+  const [, gid, seqStr, board] = m;
+  const seq = +seqStr;
+  const xs = board.split('X').length - 1, os = board.split('O').length - 1;
+  if (xs + os !== seq || (xs !== os && xs !== os + 1)) { log('err', 'Heard', 'Garbled move, ignored'); return; }
+  if (gid === G.gid && seq <= G.seq) { log('in', 'Heard', 'Move ' + seq + ' again (already have it)'); return; }
+  let fresh = -1;
+  if (gid === G.gid) for (let i = 0; i < 9; i++) if (board[i] !== G.board[i]) fresh = i;
+  if (gid !== G.gid) for (let i = 0; i < 9; i++) if (board[i] !== '.') fresh = i;
+  const isNew = gid !== G.gid;
+  G.gid = gid; G.seq = seq; G.board = board; G.me = turnOf(seq); G.fresh = fresh; G.last = null;
+  log('in', 'Heard', 'Move ' + seq + (isNew ? ' (new game, you are ' + G.me + ')' : ''));
+  render();
+}
+
+// ---------- moves ----------
+function canMove(){
+  if (!started || sending || winner(G.board)) return false;
+  return G.me === null ? G.seq === 0 : turnOf(G.seq) === G.me;
+}
+function play(i){
+  if (!canMove() || G.board[i] !== '.') return;
+  if (G.seq === 0) { G.gid = Math.random().toString(36).slice(2, 4).padEnd(2, '0'); G.me = 'X'; }
+  G.board = G.board.slice(0, i) + turnOf(G.seq) + G.board.slice(i + 1);
+  G.seq++; G.fresh = i;
+  G.last = encodeGame();
+  render();
+  send(G.last);
+}
+function newGame(){
+  Object.assign(G, { gid: null, seq: 0, board: '.........', me: null, last: null, fresh: -1 });
+  render();
+  toast('New game. Whoever moves first is X.');
+}
+
+// ---------- UI ----------
+const boardEl = $('board');
+boardEl.innerHTML = Array.from({ length: 9 }, (_, i) => `<button class="cell" data-i="${i}" role="gridcell" aria-label="Square ${i + 1}"></button>`).join('');
+const cells = [...boardEl.children];
+boardEl.addEventListener('click', e => { const c = e.target.closest('.cell'); if (c) play(+c.dataset.i); });
+
+function render(){
+  const w = winner(G.board);
+  const can = canMove();
+  cells.forEach((c, i) => {
+    const v = G.board[i];
+    c.textContent = v === '.' ? '' : v;
+    c.className = 'cell' + (v !== '.' ? ' ' + v : '') + (w && w.line.includes(i) ? ' win' : '') + (i === G.fresh ? ' fresh' : '');
+    c.disabled = !can || v !== '.';
+    c.setAttribute('aria-label', 'Square ' + (i + 1) + (v === '.' ? ', empty' : ', ' + v));
+  });
+  G.fresh = -1;
+  boardEl.classList.toggle('locked', !can);
+
+  let st, sub;
+  if (!started) { st = 'Tap “Turn on sound” to start'; sub = 'Moves travel as a short chirp, about 1–2 seconds.'; }
+  else if (sending) { st = 'Chirping your move…'; sub = 'Hold the phones close together, about 30–100 cm apart.'; }
+  else if (w) {
+    st = w.who === 'draw' ? 'Draw!' : (w.who === G.me ? 'You win! 🎉' : (G.me ? 'You lose' : w.who + ' wins'));
+    sub = 'Tap New game and move first. The other phone follows automatically.';
+  }
+  else if (G.me === null) { st = 'Your move: tap any square'; sub = 'Whoever moves first plays X. Or wait to hear the other phone.'; }
+  else if (turnOf(G.seq) === G.me) { st = 'Your turn (' + G.me + ')'; sub = 'Move ' + (G.seq + 1) + ' of 9'; }
+  else { st = 'Waiting for ' + turnOf(G.seq) + '…'; sub = 'Listening for the other phone. If it chirped and nothing happened, ask them to tap “Resend”.'; }
+  $('status').textContent = st; $('sub').textContent = sub;
+
+  const chip = $('chip');
+  chip.className = 'chip' + (sending ? ' send' : listening ? ' listen' : '');
+  $('chipText').textContent = sending ? 'Sending' : listening ? 'Listening' : 'Sound off';
+  $('resendBtn').disabled = !started || sending || !G.last;
+  $('testBtn').disabled = !started || sending;
+}
+
+let meterLast = 0;
+function meter(rms){
+  const now = performance.now(); if (now - meterLast < 60 && rms) return; meterLast = now;
+  $('meter').style.width = Math.min(100, Math.round(Math.sqrt(rms) * 220)) + '%';
+}
+
+function log(kind, label, text){
+  const li = document.createElement('li'); li.className = kind;
+  const t = document.createElement('time'); t.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const b = document.createElement('b'); b.textContent = label;
+  const s = document.createElement('span'); s.textContent = text;
+  li.append(t, b, s);
+  const ul = $('log'); ul.prepend(li);
+  while (ul.children.length > 40) ul.lastChild.remove();
+}
+
+let toastTimer;
+function toast(msg, ms = 2600){
+  const el = $('toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+}
+
+$('startBtn').onclick = startAudio;
+$('newBtn').onclick = newGame;
+$('resendBtn').onclick = () => { if (G.last) send(G.last); };
+$('testBtn').onclick = () => {
+  const t = $('testText').value.trim().slice(0, 60);
+  if (!t) return toast('Type something first');
+  if (GAME_RE.test(t)) return toast('That looks like a game move. Try other text.');
+  send(t);
+};
+$('shareBtn').onclick = async () => {
+  const url = location.href.split('#')[0];
+  try {
+    if (navigator.share) await navigator.share({ title: 'Chirp Tac Toe', text: 'Tic-tac-toe over sound. Open on both phones:', url });
+    else { await navigator.clipboard.writeText(url); toast('Link copied'); }
+  } catch {}
+};
+
+// iOS pauses the mic when the page is hidden; bring it back when visible
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !started || sending) return;
+  try {
+    await ctx.resume();
+    if (!stream || stream.getTracks().every(t => t.readyState === 'ended')) { closeMic(); await openMic(); }
+  } catch {
+    started = false; listening = false;
+    $('startCard').classList.remove('hidden'); $('startBtn').disabled = false; $('startBtn').textContent = 'Resume sound';
+  }
+  render();
+});
+
+// ---------- offline ----------
+const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+if (!standalone && /iPhone|iPad|iPod/.test(navigator.userAgent)) $('installHint').classList.remove('hidden');
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready)
+    .then(() => { $('offline').textContent = '✓ Saved for offline play on this device'; })
+    .catch(() => { $('offline').textContent = 'Offline saving unavailable here'; });
+} else {
+  $('offline').textContent = location.protocol === 'https:' ? 'Offline saving unavailable in this browser' : 'Open the https link to enable offline play';
+}
+
+render();
+}
+</script>
+</body>
+</html>
