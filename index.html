@@ -110,6 +110,7 @@ footer p{margin:6px 0}
 
   <section class="card start" id="startCard">
     <button class="btn primary big" id="startBtn">Turn on sound</button>
+    <div class="row"><button class="btn" id="speakerBtn">Test speaker (plays a chirp)</button></div>
     <p>Do this on both phones. Allow the microphone when asked. Turn off Silent mode and turn the volume up.</p>
   </section>
 
@@ -128,7 +129,8 @@ footer p{margin:6px 0}
     <div class="body">
       <label for="testText">Send any short text (up to 60 characters)</label>
       <input type="text" id="testText" maxlength="60" value="hello from phone 1" autocomplete="off">
-      <div class="row"><button class="btn primary" id="testBtn" disabled>Send by sound</button></div>
+      <div class="row"><button class="btn primary" id="testBtn" disabled>Send by sound</button><button class="btn" id="speakerBtn2">Test speaker</button></div>
+      <p class="hint" id="diag"></p>
       <ul class="log" id="log" aria-live="polite"></ul>
     </div>
   </details>
@@ -196,6 +198,58 @@ const encodeGame = () => 'T' + G.gid + G.seq + G.board;
 // ---------- audio ----------
 let ctx = null, gg = null, inst = null, stream = null, src = null, proc = null;
 let started = false, listening = false, sending = false, lastSentText = '', lastSentAt = 0;
+// An <audio> element plays through the loudspeaker even when the iPhone's Silent switch is on
+// (Web Audio is muted by the switch), so chirps are played this way, with Web Audio as a fallback.
+const player = new Audio(); player.playsInline = true; player.preload = 'auto';
+let playerUnlocked = false;
+function wavBlob(f, rate){
+  const n = f.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, f[i])) * 32767, true);
+  return new Blob([buf], { type: 'audio/wav' });
+}
+async function unlockPlayer(){
+  if (playerUnlocked) return;
+  try {
+    const url = URL.createObjectURL(wavBlob(new Float32Array(2400), RATE));
+    player.src = url; player.volume = 1;
+    await player.play(); playerUnlocked = true;
+  } catch (e) { log('err', 'Note', 'Speaker unlock failed: ' + (e.message || e)); }
+}
+async function playSamples(f){
+  const secs = f.length / RATE;
+  try {
+    const url = URL.createObjectURL(wavBlob(f, RATE));
+    player.src = url; player.currentTime = 0;
+    await player.play();
+    await new Promise(res => { player.onended = res; setTimeout(res, secs * 1000 + 1500); });
+    URL.revokeObjectURL(url);
+    return 'speaker';
+  } catch (e) {
+    log('err', 'Note', 'Audio element failed (' + (e.message || e) + '), using Web Audio');
+    await ctx.resume();
+    const buf = ctx.createBuffer(1, f.length, RATE);
+    buf.getChannelData(0).set(f);
+    const s = ctx.createBufferSource(); s.buffer = buf; s.connect(ctx.destination);
+    await new Promise(res => { s.onended = res; s.start(); setTimeout(res, secs * 1000 + 800); });
+    return 'webaudio';
+  }
+}
+async function ensureEngine(){
+  if (inst) return;
+  if (typeof ggwave_factory !== 'function') throw new Error('Sound library did not load. Open the link once with internet, then try again.');
+  const AC = window.AudioContext || window.webkitAudioContext;
+  try { ctx = new AC({ sampleRate: 48000 }); } catch { ctx = new AC(); }
+  gg = await ggwave_factory();
+  if (gg.disableLog) gg.disableLog();
+  const p = gg.getDefaultParameters();
+  p.sampleRateInp = RATE; p.sampleRateOut = RATE; // we resample to 48 kHz ourselves if needed
+  inst = gg.init(p);
+}
 
 function setSession(type){ try { if (navigator.audioSession) navigator.audioSession.type = type; } catch {} }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -204,16 +258,10 @@ async function startAudio(){
   $('startBtn').disabled = true; $('startBtn').textContent = 'Starting…';
   try {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('This browser has no microphone access here. Open the link in Safari (https).');
-    const AC = window.AudioContext || window.webkitAudioContext;
-    try { ctx = new AC({ sampleRate: 48000 }); } catch { ctx = new AC(); }
+    await unlockPlayer();
+    await ensureEngine();
     setSession('play-and-record');
     await ctx.resume();
-    if (typeof ggwave_factory !== 'function') throw new Error('Sound library did not load. Open the link once with internet, then try again.');
-    gg = await ggwave_factory();
-    if (gg.disableLog) gg.disableLog();
-    const p = gg.getDefaultParameters();
-    p.sampleRateInp = RATE; p.sampleRateOut = RATE; // we resample to 48 kHz ourselves if needed
-    inst = gg.init(p);
     await openMic();
     started = true;
     $('startCard').classList.add('hidden');
@@ -274,19 +322,15 @@ async function send(text){
   sending = true; render();
   lastSentText = text; lastSentAt = Date.now();
   try {
-    if (opt.release) { closeMic(); setSession('playback'); }
-    await ctx.resume();
+    if (opt.release) { closeMic(); setSession('playback'); await sleep(150); }
     const w = gg.encode(inst, text, gg.ProtocolId[opt.proto], opt.vol);
     const f = new Float32Array(w.buffer.slice(w.byteOffset, w.byteOffset + w.byteLength));
-    const buf = ctx.createBuffer(1, f.length, RATE);
-    buf.getChannelData(0).set(f);
-    const s = ctx.createBufferSource(); s.buffer = buf; s.connect(ctx.destination);
-    log('out', 'Sent', text);
-    await new Promise(res => { s.onended = res; s.start(); setTimeout(res, f.length / RATE * 1000 + 800); });
+    const how = await playSamples(f);
+    log('out', 'Sent', text + (how === 'webaudio' ? ' (Web Audio)' : ''));
   } catch (e) {
     log('err', 'Error', 'Send failed: ' + (e.message || e));
   }
-  if (opt.release || !listening) {
+  if (started && (opt.release || !listening)) {
     setSession('play-and-record');
     await sleep(120);
     try { await ctx.resume(); await openMic(); }
@@ -370,6 +414,8 @@ function render(){
   chip.className = 'chip' + (sending ? ' send' : listening ? ' listen' : '');
   $('chipText').textContent = sending ? 'Sending' : listening ? 'Listening' : 'Sound off';
   $('resendBtn').disabled = !started || sending || !G.last;
+  $('diag').textContent = 'Diagnostics: audio ' + (ctx ? ctx.state + ' @ ' + ctx.sampleRate + ' Hz' : 'not started') +
+    ' · session ' + (navigator.audioSession ? navigator.audioSession.type : 'n/a') + ' · speaker ' + (playerUnlocked ? 'ready' : 'locked') + ' · mic ' + (listening ? 'on' : 'off');
   $('testBtn').disabled = !started || sending;
 }
 
@@ -396,6 +442,23 @@ function toast(msg, ms = 2600){
 }
 
 $('startBtn').onclick = startAudio;
+async function speakerTest(){
+  if (sending) return;
+  try {
+    await unlockPlayer();
+    await ensureEngine();
+    if (!started) {
+      sending = true; render();
+      setSession('playback');
+      const w = gg.encode(inst, 'speaker test', gg.ProtocolId[opt.proto], opt.vol);
+      const how = await playSamples(new Float32Array(w.buffer.slice(w.byteOffset, w.byteOffset + w.byteLength)));
+      log('out', 'Sent', 'speaker test' + (how === 'webaudio' ? ' (Web Audio)' : ''));
+      sending = false; render();
+    } else send('speaker test');
+  } catch (e) { sending = false; render(); toast(e.message || String(e), 5000); log('err', 'Error', e.message || String(e)); }
+}
+$('speakerBtn').onclick = speakerTest;
+$('speakerBtn2').onclick = speakerTest;
 $('newBtn').onclick = newGame;
 $('resendBtn').onclick = () => { if (G.last) send(G.last); };
 $('testBtn').onclick = () => {
