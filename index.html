@@ -240,7 +240,7 @@ async function playSamples(f){
   }
 }
 async function ensureEngine(){
-  if (inst) return;
+  if (inst !== null) return;
   if (typeof ggwave_factory !== 'function') throw new Error('Sound library did not load. Open the link once with internet, then try again.');
   const AC = window.AudioContext || window.webkitAudioContext;
   try { ctx = new AC({ sampleRate: 48000 }); } catch { ctx = new AC(); }
@@ -260,7 +260,7 @@ async function startAudio(){
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('This browser has no microphone access here. Open the link in Safari (https).');
     await unlockPlayer();
     await ensureEngine();
-    setSession('play-and-record');
+    setSession('auto'); // 'play-and-record' makes iPhones route sound to the quiet earpiece
     await ctx.resume();
     await openMic();
     started = true;
@@ -318,11 +318,15 @@ function closeMic(){
 }
 
 async function send(text){
-  if (!inst || sending) return;
+  if (inst === null || sending) return;
   sending = true; render();
   lastSentText = text; lastSentAt = Date.now();
   try {
-    if (opt.release) { closeMic(); setSession('playback'); await sleep(150); }
+    if (opt.release) {
+      // Fully release the mic and pause Web Audio so iOS switches output back to the loudspeaker
+      closeMic(); try { await ctx.suspend(); } catch {}
+      setSession('playback'); await sleep(400);
+    }
     const w = gg.encode(inst, text, gg.ProtocolId[opt.proto], opt.vol);
     const f = new Float32Array(w.buffer.slice(w.byteOffset, w.byteOffset + w.byteLength));
     const how = await playSamples(f);
@@ -331,7 +335,7 @@ async function send(text){
     log('err', 'Error', 'Send failed: ' + (e.message || e));
   }
   if (started && (opt.release || !listening)) {
-    setSession('play-and-record');
+    setSession('auto');
     await sleep(120);
     try { await ctx.resume(); await openMic(); }
     catch (e) { log('err', 'Error', 'Mic did not restart. Tap “Turn on sound”.'); started = false; $('startCard').classList.remove('hidden'); $('startBtn').disabled = false; $('startBtn').textContent = 'Turn on sound'; }
